@@ -64,7 +64,7 @@ defmodule CircuitsSim.MixProject do
       {:sgp30, github: "jjcarstens/sgp30", branch: "main", only: [:dev, :test]},
       {:cerlc, "~> 0.2.1"},
       {:aht20, "~> 0.4.0", only: [:dev, :test]},
-      {:sht4x, "~> 0.2.0", only: [:dev, :test]},
+      {:sht4x, "~> 0.3.3", only: [:dev, :test]},
       {:ex_doc, "~> 0.22", only: :docs, runtime: false},
       {:credo, "~> 1.6", only: :dev, runtime: false},
       {:credo_binary_patterns, "~> 0.2.2", only: :dev, runtime: false},
