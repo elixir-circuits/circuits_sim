@@ -30,6 +30,16 @@ defmodule CircuitsSim.SPI.Bus do
     end
 
     @impl Bus
+    def write(%CircuitsSim.SPI.Bus{} = bus, data) do
+      with {:ok, _received} <- SPIServer.transfer(bus.bus_name, data), do: :ok
+    end
+
+    @impl Bus
+    def read(%CircuitsSim.SPI.Bus{} = bus, len) do
+      SPIServer.transfer(bus.bus_name, :binary.copy(<<0>>, len))
+    end
+
+    @impl Bus
     def close(%CircuitsSim.SPI.Bus{}), do: :ok
 
     @impl Bus
