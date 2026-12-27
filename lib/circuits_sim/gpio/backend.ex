@@ -26,8 +26,12 @@ defmodule CircuitsSim.GPIO.Backend do
   end
 
   @impl Backend
-  def status(_gpio_spec, _options) do
-    {:error, :unimplemented}
+  def status(gpio_spec, _options) do
+    if gpio_spec in DeviceRegistry.bus_names(:gpio) do
+      GPIOServer.status(gpio_spec)
+    else
+      {:error, :not_found}
+    end
   end
 
   @doc """
@@ -49,6 +53,9 @@ defmodule CircuitsSim.GPIO.Backend do
 
   defp set_initial_value(:output, gpio_spec, value), do: GPIOServer.write(gpio_spec, value)
   defp set_initial_value(:input, _gpio_spec, _value), do: :ok
+
+  @impl Backend
+  def force_close(_gpio_spec, _options), do: :ok
 
   @doc """
   Return information about this backend

@@ -17,9 +17,11 @@ defmodule CircuitsSim.GPIO.GPIOServer do
             device: nil,
             direction: :input,
             pull_mode: :none,
+            drive_mode: :push_pull,
             cached_value: 0,
             interrupt_receiver: nil,
-            interrupt_trigger: :none
+            interrupt_trigger: :none,
+            interrupt_ref: nil
 
   @type init_args :: [gpio_spec: GPIO.gpio_spec()]
 
@@ -76,12 +78,36 @@ defmodule CircuitsSim.GPIO.GPIOServer do
           :ok | {:error, atom()}
   def set_interrupts(gpio_spec, trigger, options) do
     receiver = options[:receiver] || self()
-    GenServer.call(via_name(gpio_spec), {:set_interrupts, trigger, receiver})
+    GenServer.call(via_name(gpio_spec), {:set_interrupts, trigger, receiver, nil})
+  end
+
+  @spec subscribe(GPIO.gpio_spec(), GPIO.subscribe_options()) :: {:ok, term()}
+  def subscribe(gpio_spec, options) do
+    receiver = options[:receiver] || self()
+    trigger = options[:trigger] || :both
+    ref = options[:tag] || make_ref()
+    :ok = GenServer.call(via_name(gpio_spec), {:set_interrupts, trigger, receiver, ref})
+    {:ok, ref}
+  end
+
+  @spec unsubscribe(GPIO.gpio_spec()) :: :ok
+  def unsubscribe(gpio_spec) do
+    GenServer.call(via_name(gpio_spec), {:set_interrupts, :none, nil, nil})
   end
 
   @spec set_pull_mode(GPIO.gpio_spec(), GPIO.pull_mode()) :: :ok | {:error, atom()}
   def set_pull_mode(gpio_spec, pull_mode) do
     GenServer.call(via_name(gpio_spec), {:set_pull_mode, pull_mode})
+  end
+
+  @spec set_drive_mode(GPIO.gpio_spec(), GPIO.drive_mode()) :: :ok
+  def set_drive_mode(gpio_spec, drive_mode) do
+    GenServer.call(via_name(gpio_spec), {:set_drive_mode, drive_mode})
+  end
+
+  @spec status(GPIO.gpio_spec()) :: {:ok, GPIO.status()}
+  def status(gpio_spec) do
+    GenServer.call(via_name(gpio_spec), :status)
   end
 
   @spec snapshot(GPIO.gpio_spec()) :: GPIODevice.t()
@@ -130,8 +156,28 @@ defmodule CircuitsSim.GPIO.GPIOServer do
     {:reply, :ok, %{state | pull_mode: mode}}
   end
 
-  def handle_call({:set_interrupts, trigger, receiver}, _from, state) do
-    new_state = %{state | interrupt_receiver: receiver, interrupt_trigger: trigger}
+  def handle_call({:set_drive_mode, mode}, _from, state) do
+    {:reply, :ok, %{state | drive_mode: mode}}
+  end
+
+  def handle_call(:status, _from, state) do
+    status = %{
+      consumer: "circuits_sim",
+      direction: state.direction,
+      pull_mode: state.pull_mode,
+      drive_mode: state.drive_mode
+    }
+
+    {:reply, {:ok, status}, state}
+  end
+
+  def handle_call({:set_interrupts, trigger, receiver, ref}, _from, state) do
+    new_state = %{
+      state
+      | interrupt_receiver: receiver,
+        interrupt_trigger: trigger,
+        interrupt_ref: ref
+    }
 
     {:reply, :ok, new_state}
   end
@@ -192,24 +238,36 @@ defmodule CircuitsSim.GPIO.GPIOServer do
 
   defp handle_gpio_change(%{interrupt_trigger: :both} = state, old_value, value)
        when old_value != value do
-    send_interrupt_message(state, value)
+    send_interrupt_message(state, old_value, value)
   end
 
   defp handle_gpio_change(%{interrupt_trigger: :rising} = state, old_value, value)
        when old_value < value do
-    send_interrupt_message(state, value)
+    send_interrupt_message(state, old_value, value)
   end
 
   defp handle_gpio_change(%{interrupt_trigger: :falling} = state, old_value, value)
        when old_value > value do
-    send_interrupt_message(state, value)
+    send_interrupt_message(state, old_value, value)
   end
 
   defp handle_gpio_change(_state, _old_value, _value), do: :ok
 
-  defp send_interrupt_message(state, value) do
+  defp send_interrupt_message(state, old_value, value) do
     {uptime_ms, _} = :erlang.statistics(:wall_clock)
     uptime_ns = uptime_ms * 1_000_000
-    send(state.interrupt_receiver, {:circuits_gpio, state.gpio_spec, uptime_ns, value})
+
+    send(
+      state.interrupt_receiver,
+      interrupt_message(state.interrupt_ref, state, old_value, value, uptime_ns)
+    )
+  end
+
+  defp interrupt_message(nil, state, _old_value, value, timestamp) do
+    {:circuits_gpio, state.gpio_spec, timestamp, value}
+  end
+
+  defp interrupt_message(ref, _state, old_value, value, timestamp) do
+    {:circuits_gpio, %{ref: ref, timestamp: timestamp, value: value, previous_value: old_value}}
   end
 end
